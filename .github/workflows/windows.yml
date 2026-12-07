@@ -1,0 +1,59 @@
+name: windows
+
+run-name: windows ${{ inputs.repo }} ${{ inputs.ref }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      repo:
+        description: The repository to build, owner/name
+        required: true
+      ref:
+        description: The commit to build
+        required: true
+      name:
+        description: The build's name, which names the bundle, the script and the out- directory
+        required: true
+      script:
+        description: The cmd script to run, base64-encoded
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-2025
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ inputs.repo }}
+          ref: ${{ inputs.ref }}
+          fetch-depth: 0
+          path: app
+      - name: Bundle and script
+        shell: pwsh
+        env:
+          NAME: ${{ inputs.name }}
+          SCRIPT: ${{ inputs.script }}
+        run: |
+          $br = Join-Path $env:USERPROFILE 'build-release'
+          New-Item -ItemType Directory -Force $br | Out-Null
+          git -C app checkout --quiet -B main
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          git -C app bundle create --quiet (Join-Path $br "$env:NAME.bundle") main
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          [IO.File]::WriteAllBytes((Join-Path $br "$env:NAME.cmd"), [Convert]::FromBase64String($env:SCRIPT))
+          "BR=$br" >> $env:GITHUB_ENV
+      - name: Build
+        shell: cmd
+        run: call "%BR%\%NAME%.cmd"
+        env:
+          NAME: ${{ inputs.name }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: out
+          path: ${{ env.BR }}\out-${{ inputs.name }}
+          if-no-files-found: error
+          retention-days: 7
