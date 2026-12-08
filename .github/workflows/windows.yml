@@ -50,6 +50,7 @@ jobs:
           git clone --quiet --depth 1 --branch $env:FLUTTER https://github.com/flutter/flutter.git $sdk
           if ($LASTEXITCODE -ne 0) { exit 1 }
           Join-Path $sdk 'bin' >> $env:GITHUB_PATH
+          'JAVA_HOME=' >> $env:GITHUB_ENV
           & (Join-Path $sdk 'bin\flutter.bat') --version
           if ($LASTEXITCODE -ne 0) { exit 1 }
       - name: Bundle and script
