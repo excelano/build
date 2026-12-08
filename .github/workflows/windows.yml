@@ -22,7 +22,7 @@ on:
         required: false
         default: ''
       files:
-        description: Untracked files the script reads, as space-separated file=SECRET pairs; each is written to the build directory from its base64-encoded secret
+        description: The Actions secret holding the untracked files the script reads, a JSON object of their base64-encoded contents keyed by their names in the build directory
         required: false
         default: ''
 
@@ -57,8 +57,8 @@ jobs:
         env:
           NAME: ${{ inputs.name }}
           SCRIPT: ${{ inputs.script }}
-          FILES: ${{ inputs.files }}
-          SECRETS: ${{ inputs.files != '' && toJSON(secrets) || '{}' }}
+          FILES: ${{ inputs.files != '' && secrets[inputs.files] || '' }}
+          SECRET: ${{ inputs.files }}
         run: |
           $br = Join-Path $env:USERPROFILE 'build-release'
           New-Item -ItemType Directory -Force $br | Out-Null
@@ -67,12 +67,11 @@ jobs:
           git -C app bundle create --quiet (Join-Path $br "$env:NAME.bundle") main
           if ($LASTEXITCODE -ne 0) { exit 1 }
           [IO.File]::WriteAllBytes((Join-Path $br "$env:NAME.cmd"), [Convert]::FromBase64String($env:SCRIPT))
-          $secrets = $env:SECRETS | ConvertFrom-Json
-          foreach ($pair in -split $env:FILES) {
-            $file, $secret = $pair -split '=', 2
-            $value = $secrets.$secret
-            if (-not $value) { Write-Error "no secret $secret for $file"; exit 1 }
-            [IO.File]::WriteAllBytes((Join-Path $br $file), [Convert]::FromBase64String($value))
+          if ($env:SECRET -and -not $env:FILES) { Write-Error "no secret $env:SECRET"; exit 1 }
+          if ($env:FILES) {
+            ($env:FILES | ConvertFrom-Json).PSObject.Properties | ForEach-Object {
+              [IO.File]::WriteAllBytes((Join-Path $br $_.Name), [Convert]::FromBase64String($_.Value))
+            }
           }
           "BR=$br" >> $env:GITHUB_ENV
       - name: Build
