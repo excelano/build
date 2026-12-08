@@ -275,25 +275,39 @@ func activeProfiles(token string, der []byte, profileType string) (map[string]it
 	return out, nil
 }
 
+// get retries a request that drew no answer or a server error, since one
+// slow answer from App Store Connect would otherwise fail the build.
 func get(token, link string, out any) error {
+	var err error
+	for attempt := 1; attempt <= 3; attempt++ {
+		var retry bool
+		if retry, err = getOnce(token, link, out); err == nil || !retry {
+			return err
+		}
+		time.Sleep(10 * time.Second)
+	}
+	return err
+}
+
+func getOnce(token, link string, out any) (retry bool, err error) {
 	req, err := http.NewRequest(http.MethodGet, link, nil)
 	if err != nil {
-		return err
+		return false, err
 	}
 	req.Header.Set("Authorization", "Bearer "+token)
 	resp, err := (&http.Client{Timeout: time.Minute}).Do(req)
 	if err != nil {
-		return err
+		return true, err
 	}
 	defer resp.Body.Close()
 	body, err := io.ReadAll(resp.Body)
 	if err != nil {
-		return err
+		return true, err
 	}
 	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("App Store Connect answered HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(body)))
+		return resp.StatusCode >= 500, fmt.Errorf("App Store Connect answered HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(body)))
 	}
-	return json.Unmarshal(body, out)
+	return false, json.Unmarshal(body, out)
 }
 
 func mintToken(path, keyID, issuer string) (string, error) {
