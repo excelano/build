@@ -1,0 +1,59 @@
+name: macos
+
+run-name: macos ${{ inputs.repo }} ${{ inputs.ref }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      repo:
+        description: The repository to build, owner/name
+        required: true
+      ref:
+        description: The commit to build
+        required: true
+      name:
+        description: The build's name, which names the bundle, the script and the out- directory
+        required: true
+      script:
+        description: The sh script to run, base64-encoded
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: xcode-27
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ inputs.repo }}
+          ref: ${{ inputs.ref }}
+          fetch-depth: 0
+          path: app
+      - name: Rust
+        run: |
+          rustup toolchain install stable --profile minimal --target aarch64-apple-darwin,x86_64-apple-darwin
+          rustc --version
+      - name: Bundle and script
+        env:
+          NAME: ${{ inputs.name }}
+          SCRIPT: ${{ inputs.script }}
+        run: |
+          br="$HOME/build-release"
+          mkdir -p "$br"
+          git -C app checkout --quiet -B main
+          git -C app bundle create --quiet "$br/$NAME.bundle" main
+          printf '%s' "$SCRIPT" | base64 --decode > "$br/$NAME.sh"
+          echo "BR=$br" >> "$GITHUB_ENV"
+      - name: Build
+        env:
+          NAME: ${{ inputs.name }}
+        run: bash "$BR/$NAME.sh"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: out
+          path: ${{ env.BR }}/out-${{ inputs.name }}
+          if-no-files-found: error
+          retention-days: 7
